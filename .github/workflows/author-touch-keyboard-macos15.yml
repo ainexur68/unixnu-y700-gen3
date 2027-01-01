@@ -1,0 +1,34 @@
+name: Original touch keyboard (alternate macOS runner)
+on:
+  push:
+    branches: [ci/author-touch-keyboard-macos15]
+permissions:
+  contents: read
+jobs:
+  keyboard:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode 26.2
+        run: |
+          test -d /Applications/Xcode_26.2.app/Contents/Developer
+          sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+          if [ ! -e /Applications/Xcode.app ]; then
+            sudo ln -s /Applications/Xcode_26.2.app /Applications/Xcode.app
+          fi
+          test "$(DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun --sdk macosx --show-sdk-version | cut -d. -f1)" = 26
+          xcodebuild -version
+      - name: Run unmodified original build
+        run: |
+          apps/touch-keyboard/build.sh
+          codesign --verify --strict "apps/touch-keyboard/Touch Keyboard.app"
+          file "apps/touch-keyboard/Touch Keyboard.app/Contents/MacOS/touch-keyboard"
+          shasum -a 256 apps/touch-keyboard/touch-keyboard.tgz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: original-touch-keyboard
+          path: apps/touch-keyboard/touch-keyboard.tgz
+          if-no-files-found: error
