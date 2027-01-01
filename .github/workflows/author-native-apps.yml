@@ -1,0 +1,58 @@
+name: Original macOS apps and host tests
+on:
+  push:
+    branches: [ci/author-native-apps-20270101]
+permissions:
+  contents: read
+jobs:
+  apps:
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [touch-keyboard, tablet-controls, pin-lock, login-turn, webcam]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select runner Xcode
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          if [ ! -d /Applications/Xcode.app ]; then
+            selected=$(xcode-select -p)
+            test -d "$selected/../../Contents/Developer"
+            sudo ln -s "$selected/../.." /Applications/Xcode.app
+          fi
+          xcrun --sdk macosx --show-sdk-path
+      - name: Run original build
+        run: |
+          apps/${{ matrix.app }}/build.sh
+      - name: Preserve public source build output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: original-${{ matrix.app }}
+          path: |
+            apps/${{ matrix.app }}/out/*.tgz
+            apps/${{ matrix.app }}/*.tgz
+            apps/${{ matrix.app }}/out/tb321fu-*
+          if-no-files-found: error
+  host:
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [wakepress, latetrace, webcam]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run original host test only
+        run: |
+          case "${{ matrix.test }}" in
+            wakepress) tests/wakepress/run.sh ;;
+            latetrace) python3 tests/latetrace.py ;;
+            webcam) apps/webcam/test/run.sh ;;
+          esac
