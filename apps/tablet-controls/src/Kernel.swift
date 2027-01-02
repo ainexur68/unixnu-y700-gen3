@@ -58,22 +58,25 @@ enum Kernel {
     }
 }
 
-/// kern.tb321fu_power, taken apart. Pure, for the test.
+/// The passive endpoint never requests a new battery round. Rust checks the field-valid mask and sum.
+@_silgen_name("tc_power_cached_v2") func parseCachedPower(_ data: UnsafePointer<UInt8>, _ len: Int, _ out: UnsafeMutablePointer<Int64>) -> Int32
 struct Power: Equatable {
-    var watts = 0.0, percent = 0.0, online = false      // watts: what the whole tablet uses
-
+    var watts = 0.0, percent = -1.0, online = false
     init?(_ text: String) {
-        func number(after word: String) -> Int? {
-            guard let at = text.range(of: word) else { return nil }
-            return Int(text[at.upperBound...].prefix { $0.isNumber || $0 == "-" })
-        }
-        guard let round = number(after: "round "), round > 0, let sum = number(after: ", sum "), let charge = number(after: " uAh, "), let online = number(after: ", online "),
-              (0...100_000).contains(sum), (0...10_000).contains(charge) else { return nil }
-        watts = Double(sum) / 1000; percent = Double(charge) / 100; self.online = online == 1
+        let bytes = Array(text.utf8)
+        var out = [Int64](repeating: 0, count: 4)
+        guard bytes.withUnsafeBufferPointer({ b in out.withUnsafeMutableBufferPointer { o in
+            guard let p = b.baseAddress, let q = o.baseAddress else { return Int32(0) }
+            return parseCachedPower(p, b.count, q)
+        } }) == 1 else { return nil }
+        watts = Double(out[1]) / 1000
+        percent = out[2] < 0 ? -1 : Double(out[2]) / 100
+        online = out[3] == 1
     }
 }
-/// The battery's temperature at the end of kern.tb321fu_charge ("..., 3100 cC"); nil when it makes no sense.
+/// Syntax-only parser for fixture compatibility. Never used for live battery temperature.
 func batteryDegrees(_ text: String) -> Double? {
-    guard text.hasSuffix(" cC"), let word = text.dropLast(3).split(separator: " ").last, let hundredths = Int(word), hundredths != 0, (-2000...9000).contains(hundredths) else { return nil }
+    guard let end = text.range(of: " cC"), let word = text[..<end.lowerBound].split(separator: ",").last,
+          let hundredths = Int(word.trimmingCharacters(in: .whitespaces)), hundredths != 0, (-2000...9000).contains(hundredths) else { return nil }
     return Double(hundredths) / 100
 }

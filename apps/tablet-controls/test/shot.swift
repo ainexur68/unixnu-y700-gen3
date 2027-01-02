@@ -6,7 +6,7 @@ import SwiftUI
     let model = Model()
     model.take(reading)
     let ground = dark ? Color(white: 0.17) : Color(white: 0.945)
-    let view = NSHostingView(rootView: Leaf(model: model, face: Face(page, model.now), ground: .solid(AnyView(ground))).frame(width: min(Look.width, size.width - 24)).padding(12).frame(maxWidth: .infinity, alignment: .trailing).background(LinearGradient(colors: dark ? [.indigo.opacity(0.5), .black] : [.teal.opacity(0.6), .orange.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+    let view = NSHostingView(rootView: Leaf(model: model, face: Face(page, model.now), ground: .solid(AnyView(ground))).frame(width: min(Look.width, panelPlace(CGRect(origin: .zero, size: size)).width - 24)).padding(12).frame(width: panelPlace(CGRect(origin: .zero, size: size)).width, alignment: .trailing).frame(maxWidth: .infinity, alignment: .leading).background(LinearGradient(colors: dark ? [.indigo.opacity(0.5), .black] : [.teal.opacity(0.6), .orange.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)))
     view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     view.frame = NSRect(origin: .zero, size: size)
     let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)     // never ordered in

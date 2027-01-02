@@ -22,6 +22,9 @@ struct Reading: Equatable {
     var rays: Rays?                             // nil: the graphics driver has no such list
     var addons: [AddOn] = []
     var power: Power?, degrees: Double?
+    var metrics = Metrics()
+    var acSleep: ACSleepStatus?
+    var acStandbyEnabled = false
     var version = ""
     var note = ""                               // one line when something did not work
     var handle = HandleMode.automatic
@@ -33,7 +36,7 @@ enum Wish: Equatable {
     case rotationLock(Bool), turn(Int)
     case keyboardShown(Bool), keyboardSet(KeyboardSetting), keyboardRunning(Bool), keyboardRestart, keyboardAllow
     case lockNow, pinWindow, lockOnSleep(Bool)
-    case limit(Int), passthrough(Bool)
+    case limit(Int), passthrough(Bool), acSleep(Bool)
     case full(Int)
     case cover(Bool)
     case rays(String, Bool)
@@ -87,7 +90,7 @@ extension Reading {
         case .addonSet(let id, let key, let value):
             if let i = addons.firstIndex(where: { $0.id == id }), let k = addons[i].settings.firstIndex(where: { $0.key == key }) { addons[i].settings[k].value = value }
         case .handle(let mode): handle = mode
-        case .close, .turn, .keyboardAllow, .lockNow, .pinWindow, .addonAllow: break
+        case .close, .turn, .keyboardAllow, .lockNow, .pinWindow, .addonAllow, .acSleep: break
         }
     }
 }
@@ -120,3 +123,12 @@ func pluginsLine(_ all: [AddOn]) -> String {
 
 /// "1:05"
 func clock(_ seconds: Int) -> String { "\(seconds / 60):" + String(format: "%02d", seconds % 60) }
+
+// Presentation-only: retain original availability and action routing.
+func tileGroups(_ r: Reading) -> [(title: String, tiles: [Tile])] {
+    let all = tiles(r)
+    let display = all.filter { [.rotation, .turn, .keyboard, .automatic].contains($0) }
+    let power = all.filter { [.charge, .full, .lock, .cover].contains($0) }
+    let advanced = all.filter { !display.contains($0) && !power.contains($0) }
+    return [("Display & input",display),("Power & security",power),("Advanced",advanced)].filter { !$0.1.isEmpty }
+}

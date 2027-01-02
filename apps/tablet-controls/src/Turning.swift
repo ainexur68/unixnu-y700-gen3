@@ -41,11 +41,18 @@ final class Screen {
     }
 }
 
-/// Turns the picture when the tablet is held another way. Locked, no clock runs at all.
+/// The desktop must be active, unlocked, and visible. All three events can arrive in either order.
+struct TurnVisibility {
+    var active = true, awake = true, unlocked = true
+    var visible: Bool { active && awake && unlocked }
+}
+
+/// Turns the picture when the tablet is held another way. Locked or away, no clock runs at all.
 final class Turning {
     let screen = Screen()
     private let store: UserDefaults
     private var turner: Turner, timer: Timer?
+    private var visible = false, restored = false, sensorSeen = false
     /// False while the old Turn Screen still runs: two programs must not turn one picture.
     var allowed: () -> Bool = { true }
 
@@ -56,16 +63,28 @@ final class Turning {
     var locked: Bool { turner.locked }
     var there: Bool { held() != nil }
 
-    func start() {
-        if turner.locked, allowed(), let kept = store.object(forKey: "Way") as? Int, ways.contains(kept) { screen.turn(to: kept) }
+    @discardableResult func setVisible(_ on: Bool) -> Bool {
+        guard visible != on else { return false }
+        visible = on
+        if on, !restored {
+            restored = true
+            if turner.locked, allowed(), let kept = store.object(forKey: "Way") as? Int, ways.contains(kept) { screen.turn(to: kept) }
+        }
         clock()
+        return true
     }
     private func clock() {
         timer?.invalidate()
         timer = nil
-        guard !turner.locked, there else { return }
-        let new = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
-            guard let self, let way = self.turner.step(held: held()), self.allowed() else { return }
+        guard visible, !turner.locked else { return }
+        // Read once on return. Keep last: a manual rotation stays until the physical orientation changes.
+        let reading = held()
+        sensorSeen = sensorSeen || reading != nil
+        guard sensorSeen else { return }
+        if let way = turner.step(held: reading), allowed() { screen.turn(to: way) }
+        let new = Timer(timeInterval: 0.4, repeats: true) { [weak self] firing in
+            guard let self, self.timer === firing, self.visible, !self.turner.locked,
+                  let way = self.turner.step(held: held()), self.allowed() else { return }
             self.screen.turn(to: way)
         }
         new.tolerance = 0.1

@@ -9,8 +9,12 @@ func chargeText(_ own: Int, _ way: Int, _ more: String = "3100 cC") -> String {
 }
 @main struct Logic {
     static func main() {
+        let ac = ACPowerProfile("Battery Power:\n sleep 2\n displaysleep 1\nAC Power:\n sleep 10\n displaysleep 10\n")
+        check(ac?.acSleep == 10 && ac?.batterySleep == 2 && ac?.acDisplay == 10 && ac?.batteryDisplay == 1,"AC four-value parse")
+        check(ACPowerProfile("Battery Power:\n sleep 2\nAC Power:\n sleep 1\n displaysleep 2\n") == nil,"AC missing fields rejected")
+        if let ac { let command=ACSleepControl.guardedCommand(target:0,before:ac) ?? "";check(command.hasSuffix("/usr/bin/pmset -c sleep 0") && command.contains("-v A=10 -v B=2 -v C=10 -v D=1"),"AC guarded command changes only charger system sleep") }
         // the kernel's texts
-        let power = Power("round 9, port 5000 mV 980 mA 4900 mW, battery 4100 mV -120 mA -492 mW out, sum 4408 mW, charge 5200000 uAh, 8012 per 10000, online 1, valid ff")
+        let power = Power("round 9, port 5000 mV 980 mA 4900 mW, battery 4100 mV -120 mA -492 mW out, sum 4408 mW, charge 5200000 uAh, 8012 per 10000, online 1, valid 1fff")
         check(power.map { abs($0.watts - 4.408) < 0.001 && $0.percent == 80.12 && $0.online } == true, "power")
         check(Power("") == nil && Power("round 0, port 0 mV 0 mA 0 mW, battery 0 mV 0 mA 0 mW out, sum 0 mW, charge 0 uAh, 0 per 10000, online 0, valid 0") == nil, "power before the first reading")
         check(Power("round 9, sum -20 mW, charge 1 uAh, 5000 per 10000, online 0") == nil, "power below nothing")
@@ -38,6 +42,23 @@ func chargeText(_ own: Int, _ way: Int, _ more: String = "3100 cC") -> String {
         check(t.step(held: 270) == 270 && t.step(held: 270) == nil && t.step(held: -1) == nil && t.step(held: 0) == 0, "turner")
         t.locked = true; check(t.step(held: 90) == nil, "turner locked"); t.unlock(); check(t.step(held: 90) == 90, "turner unlocked")
 
+        // Desktop visibility: either lock, session loss or display sleep must stop rotation,
+        // and an out-of-order notification cannot restart it before all three are true.
+        var visibility = TurnVisibility()
+        check(visibility.visible, "visible desktop")
+        visibility.unlocked = false; check(!visibility.visible, "lock alone")
+        visibility.awake = false; visibility.active = false
+        visibility.unlocked = true; check(!visibility.visible, "unlock before wake")
+        visibility.awake = true; check(!visibility.visible, "wake before session")
+        visibility.active = true; check(visibility.visible, "all back")
+        visibility.awake = false; check(!visibility.visible, "display only sleep")
+        visibility.awake = true; check(visibility.visible, "display only wake")
+        // A manual 270 turn survives a pause if the sensor has not changed.
+        var resumed = Turner(locked: false, last: nil)
+        check(resumed.step(held: 90) == 90, "initial physical pose")
+        check(resumed.step(held: 90) == nil, "same pose after manual turn and pause")
+        check(resumed.step(held: nil) == nil && resumed.step(held: 180) == 180, "transient read then changed pose")
+
         // which tiles
         var r = Reading()
         check(tiles(r).isEmpty, "nothing there, no tiles")
@@ -45,6 +66,7 @@ func chargeText(_ own: Int, _ way: Int, _ more: String = "3100 cC") -> String {
         r.rotation = .init(); r.keyboard = .init(); r.full = 0; r.pin = .init(); r.charge = .init(state: Charging(chargeText(0, 0))!)
         check(tiles(r) == [.rotation, .turn, .keyboard, .automatic, .charge, .full, .lock], "all but the add-on and rays")
         check(rows(tiles(r)).map(\.count) == [2, 2, 2, 1], "rows")
+        check(tileGroups(r).flatMap { $0.tiles } == tiles(r), "groups retain all available tiles in order")
         r.rays = .init(); check(tiles(r).last == .rays, "rays")
         r.cover = false; check(tiles(r).suffix(3) == [.lock, .cover, .rays], "cover beside the lock"); r.expect(.cover(true)); check(r.cover == true, "cover answered at once"); r.cover = nil
 
@@ -137,22 +159,23 @@ func seen(_ pid: Int, _ level: Int, _ alpha: Double) -> [String: Any] { [kCGWind
             check(pages(one) == [.keyboard, .charge, .pin, .rays, .plugins, .more] && pages(Reading()) == [.plugins, .more] && pages(.example()).contains(.addon("Lamp")), "pages")
             for glass in [false, true] {
                 let model = Model(); one = .busy(); model.glass = glass; model.take(one)
-                let deck = Deck(model); deck.frame.size = NSSize(width: 1280, height: 776)
+                let deck = Deck(model); deck.frame.size = panelPlace(CGRect(x: 0,y: 0,width: 1280,height: 776)).size
                 func seen(_ page: Model.Page) -> Bool { deck.made.allSatisfy { ($1.sheet ?? $1.host).isHidden == ($0 != page) } && deck.page == page }
-                check(deck.made.count == 1 && seen(.tiles) && deck.made[.tiles]!.host.frame == CGRect(x: 688, y: 12, width: 580, height: 752), "one page at first, at the right")
-                if glass { deck.layoutSubtreeIfNeeded(); check(deck.places[.keyboard] == CGRect(x: 16, y: 180, width: 268, height: 88) && deck.places[.more]?.size == CGSize(width: 48, height: 48), "where the tiles are: \(deck.places)") }
+                check(deck.made.count == 1 && seen(.tiles) && deck.made[.tiles]!.host.frame == CGRect(x: 488, y: 12, width: 420, height: 752), "one page at first, at the right")
+                if glass { deck.layoutSubtreeIfNeeded(); check(deck.places.isEmpty, "one standard material; no per-tile glass transitions") }
                 model.page = .keyboard; let keyboard = deck.made[.keyboard]!, tiles = deck.made[.tiles]!
                 check(seen(.keyboard) && (keyboard.sheet != nil) == glass && tiles.sheet == nil, "one page is seen, on one sheet of glass")
-                if let sheet = keyboard.sheet { check(sheet.frame.minX == 688 && sheet.frame.minY == 12 && sheet.frame.width == 580 && sheet.frame.height > 400 && sheet.frame.height < 752 && sheet.cornerRadius == Look.sheet, "the glass is as large as the page: \(sheet.frame)") }
+                if let sheet = keyboard.sheet { check(sheet.frame.minX == 488 && sheet.frame.minY == 12 && sheet.frame.width == 420 && sheet.frame.height > 300 && sheet.frame.height <= 752 && sheet.cornerRadius == Look.sheet, "the glass is as large as the page: \(sheet.frame)") }
                 var drawn = 0; let a = tiles.face.objectWillChange.sink { drawn += 1 }
                 one.keyboard!.clicks = false; model.take(one); check(keyboard.face.now.keyboard?.clicks == false && drawn == 0 && tiles.face.now.keyboard?.clicks == true, "a page behind gets nothing")
                 model.wish(.keyboardSet(.words(false))); check(keyboard.face.now.keyboard?.words == false, "a finger is answered on the page")
                 model.page = .tiles; check(tiles.face.now == model.now && drawn == 1 && deck.made[.tiles]!.host === tiles.host && seen(.tiles), "back on the same page, with the new reading")
                 model.page = .plugins; model.page = .addon("Lamp"); check(deck.from == .plugins && seen(.addon("Lamp")), "a page behind a page is still the glass of the tile")
                 model.page = .tiles; model.page = .keyboard; check(deck.from == .keyboard && seen(.keyboard), "from the next tile")
-                deck.frame.size = NSSize(width: 500, height: 400); check((keyboard.sheet ?? keyboard.host).frame.minX == 12 && (keyboard.sheet ?? keyboard.host).frame.width == 476 && deck.made[.tiles]!.host.frame.height == 376, "a small screen")
+                deck.frame.size = NSSize(width: 500, height: 400); check((keyboard.sheet ?? keyboard.host).frame.minX == 68 && (keyboard.sheet ?? keyboard.host).frame.width == 420 && deck.made[.tiles]!.host.frame.height == 376, "a small screen")
                 _ = a
             }
+            check(panelPlace(CGRect(x: 0,y: 0,width: 800,height: 1256)).width == 440 && panelPlace(CGRect(x: 0,y: 0,width: 1280,height: 776)).width == 920 && panelPlace(CGRect(x: 30,y: 20,width: 500,height: 400)) == CGRect(x: 30,y: 20,width: 500,height: 400), "notification lane and narrow fallback")
             let small = Sheet(); small.setFrameSize(NSSize(width: 48, height: 48)); check(small.cornerRadius == 24, "small glass is round")
         }
 
@@ -186,7 +209,13 @@ func seen(_ pid: Int, _ level: Int, _ alpha: Double) -> [String: Any] { [kCGWind
         check(odd.late == 1 && odd.pictures == 6 && abs(odd.longest - 16.666) < 0.001, "one late, and a pause is not late")
         let table = MainActor.assumeIsolated { Compare.report([.init(look: "glass", what: "opening", from: 1_000_000, to: 2_000_000, own: 12.3, all: 5), .init(look: "solid", what: "opening", from: 3_000_000, to: 4_000_000, own: 4, all: nil), .init(look: "glass", what: "first opening", from: 1_000_000, to: 2_000_000, own: 30, all: 5)], (five, 0)) }
         check(table.contains { $0.hasPrefix("opening") && $0.contains("glass") && $0.contains("12.3") && $0.contains("1 (16.7 %)") && $0.contains("9.0") } && table.contains { $0.contains("solid") && $0.contains(" 0 ") } && table.count == 7, "the table: " + table.joined(separator: "\n"))
-        check(Judged(five, from: 3_000_000, to: 4_000_000).first == nil && Recorder() == nil, "no picture; no record on a Mac")
+        check(Judged(five, from: 3_000_000, to: 4_000_000).first == nil && Recorder({nil}) == nil, "no picture; no exposed record fixture")
+        if let live = Recorder.read() {
+            check(live.ring.count == 128,"actual tablet frame record shape")
+            guard let recorder = Recorder() else { fatalError("frame recorder not available on actual tablet") }
+            let stopped = recorder.stop()
+            check(stopped.lost >= 0,"actual tablet recorder stops")
+        } else {check(Recorder() == nil,"no record on a conventional Mac")}
 
         // clocks and counts that go back or round, empty steps, nonsense in the record: no number may end the program
         check(span(5, 9) == 4 && span(9, 5) == -4 && span(.max, 1) == 2, "span")

@@ -68,7 +68,7 @@ final class Deck: NSView {
     private func make(_ page: Model.Page) -> Made {
         if let one = made[page] { return one }
         let face = Face(page, model.now), glass = model.glass, sheet = glass && page != .tiles ? Sheet() : nil
-        let host = FirstTap(rootView: Leaf(model: model, face: face, ground: !glass ? .solid(ground()) : page == .tiles ? .tiles : .sheet,
+        let host = FirstTap(rootView: Leaf(model: model, face: face, ground: !glass || page == .tiles ? .solid(ground()) : .sheet,
                                            placed: { [weak self] in self?.places[$0] = $1 }, high: { [weak self] in self?.high(page, $0) }))
         host.sizingOptions = []
         if let sheet {
@@ -134,6 +134,8 @@ final class Deck: NSView {
         page.host.alphaValue = way.to == nil ? done : 1 - done
         if way.to != nil { made[.tiles]?.host.alphaValue = done; way.sheet.alphaValue = min(1, (1 - done) * 4) }     // nearly there, the tile below shows through
     }
+    /// The panel is off screen: finish at once instead of keeping the display link alive.
+    func finishTransition() { arrive() }
     private func arrive() {
         link?.invalidate()
         link = nil
@@ -150,7 +152,7 @@ struct Blur: NSViewRepresentable {
         view.material = .menu
         view.blendingMode = .behindWindow
         view.state = .active
-        let edge: CGFloat = 34, side = edge * 2 + 1
+        let edge = Look.sheet, side = edge * 2 + 1
         let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { NSColor.black.setFill(); NSBezierPath(roundedRect: $0, xRadius: edge, yRadius: edge).fill(); return true }
         mask.capInsets = NSEdgeInsets(top: edge, left: edge, bottom: edge, right: edge)
         mask.resizingMode = .stretch
@@ -225,11 +227,16 @@ extension Quiet {
     }
     /// Below the menu bar; without one, the whole screen.
     static func place(on screen: NSScreen) -> NSRect {
-        var all = screen.frame
-        all.size.height = screen.visibleFrame.maxY - all.minY
-        return all
+        return panelPlace(screen.visibleFrame)
     }
 }
 func builtInScreen() -> NSScreen? {
     NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDisplayIsBuiltin($0.uint32Value) != 0 } ?? false } ?? NSScreen.main
+}
+
+// Reserve screenshot's ~344pt system notification lane plus margin; real window excludes it.
+func panelPlace(_ visible: CGRect) -> CGRect {
+    var result = visible
+    if visible.width >= 780 { result.size.width -= 360 }
+    return result
 }

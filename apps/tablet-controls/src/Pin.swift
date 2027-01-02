@@ -73,16 +73,16 @@ struct PinField: View {
 }
 struct PinView: View {
     var preview = false                     // for the pictures: asks and sets nothing
-    @State private var on = false
-    @State private var there = true
-    @State private var atStart = false
-    @State private var rescued = false
-    @State private var password = ""
-    @State private var pin = ""
-    @State private var again = ""
-    @State private var message = ""
-    @State private var bad = false
-    @State private var busy = false
+    @TCState private var on = false
+    @TCState private var there = true
+    @TCState private var atStart = false
+    @TCState private var rescued = false
+    @TCState private var password = ""
+    @TCState private var pin = ""
+    @TCState private var again = ""
+    @TCState private var message = ""
+    @TCState private var bad = false
+    @TCState private var busy = false
     func refresh() {
         if preview { return }
         let s = ask(["cmd": "status"])

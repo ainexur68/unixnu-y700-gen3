@@ -1,0 +1,91 @@
+name: Tablet Controls HIG source-only candidate
+on:
+  push:
+    branches: [ci/tablet-controls-hig-compact-20270102]
+permissions:
+  contents: read
+jobs:
+  tablet-controls:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select runner Xcode
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          xcode-select -p
+          xcodebuild -version
+          if [ ! -d /Applications/Xcode.app ]; then
+            selected=$(xcode-select -p)
+            test -d "$selected/../../Contents/Developer"
+            sudo ln -s "$selected/../.." /Applications/Xcode.app
+          fi
+          xcrun --sdk macosx --show-sdk-path
+      - name: Install official pinned Rust target
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.0 --profile minimal --target aarch64-apple-darwin
+          rustc +1.98.0 --version
+      - name: Build public Rust and AC wake sources, run synthetic tests
+        working-directory: apps/tablet-controls
+        run: |
+          set -euo pipefail
+          mkdir -p out/ci
+          rustc +1.98.0 --edition=2021 --test --crate-name tc_telemetry --target aarch64-apple-darwin rust-core/telemetry_parse.rs -o out/ci/telemetry-tests
+          out/ci/telemetry-tests
+          rustc +1.98.0 --edition=2021 --crate-type staticlib -C panic=abort -C opt-level=3 -C codegen-units=1 --crate-name tc_telemetry --target aarch64-apple-darwin rust-core/telemetry_parse.rs -o out/ci/libtc_telemetry_arm64.a
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=26.0 -isysroot "$SDKROOT" -std=c11 -O2 -c ac-standby/ac_guard_policy.c -o out/ci/ac_guard_policy.o
+          xcrun --sdk macosx clang++ -arch arm64 -mmacosx-version-min=26.0 -isysroot "$SDKROOT" -std=c++17 -fobjc-arc -fblocks -O2 -c ac-standby/ACStandbyGuard.mm -o out/ci/ACStandbyGuard.o
+          xcrun libtool -static -o out/ci/libacstandby.a out/ci/ac_guard_policy.o out/ci/ACStandbyGuard.o
+          for test in test_ac_guard test_ac_wake; do
+            xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=26.0 -isysroot "$SDKROOT" -std=c11 -O2 "ac-standby/$test.c" ac-standby/ac_guard_policy.c -o "out/ci/$test"
+            "out/ci/$test"
+          done
+          xcrun nm -g out/ci/libacstandby.a | grep -F _tc_ac_standby_enable
+          xcrun nm -g out/ci/libacstandby.a | grep -F _tc_ac_standby_release
+          xcrun nm -g out/ci/libtc_telemetry_arm64.a | grep -F _tc_power_cached_v2
+          xcrun nm -g out/ci/libtc_telemetry_arm64.a | grep -F _tc_thermal_cached_v1
+      - name: Run complete author build, scripts, logic and keyboard tests
+        working-directory: apps/tablet-controls
+        run: |
+          set -euo pipefail
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          export SWIFTC="$(xcrun --find swiftc)"
+          export NM="$(xcrun --find nm)"
+          export KEYBOARD="$GITHUB_WORKSPACE/apps/touch-keyboard"
+          export RUST_LIB="$PWD/out/ci/libtc_telemetry_arm64.a"
+          export AC_STANDBY_LIB="$PWD/out/ci/libacstandby.a"
+          unset SWIFT_OBJECT_CACHE ONE
+          test -f "$KEYBOARD/port.py"
+          ./build.sh 2>&1 | tee out/ci-build.log
+          grep -Fx "scripts: ok" out/ci-build.log
+          grep -Fx "tablet controls: ok" out/ci-build.log
+          grep -F "keyboard's words, settings, log, level, menu, icon and handle: checked against it as it is built" out/ci-build.log
+          test -s out/keyboard/OPDKeyboardPanel.swift
+          test -s out/keyboard/own.txt
+          kit="$(cat out/last-kit)"
+          codesign --verify --strict "$kit/Tablet Controls.app"
+          test "$(lipo -archs "$kit/Tablet Controls.app/Contents/MacOS/tablet-controls")" = arm64
+          test -s out/tablet-controls.tgz
+          {
+            git rev-parse HEAD
+            xcodebuild -version
+            rustc +1.98.0 --version
+            shasum -a 256 out/tablet-controls.tgz out/ci/libtc_telemetry_arm64.a out/ci/libacstandby.a
+            git ls-files -z -- . | xargs -0 shasum -a 256
+            printf '%s\n' 'Original scripts: PASS; logic: PASS; keyboard contract: PASS; strict codesign: PASS; arm64: PASS.'
+          } > out/ci-manifest.txt
+      - name: Preserve only new signed app and public proof
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tablet-controls-hig-compact
+          path: |
+            apps/tablet-controls/out/tablet-controls.tgz
+            apps/tablet-controls/out/ci-manifest.txt
+            apps/tablet-controls/out/ci-build.log
+          if-no-files-found: error
+          retention-days: 3

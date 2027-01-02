@@ -14,7 +14,7 @@ extension Reading {
         r.pin = .init(on: true)
         r.charge = .init(state: Charging("limit 80 (own 80, macOS 0 flags 0x0), passthrough 0, keep asleep 1; hold limit, confirmed paused, firmware paused; sent 1 acknowledged 1 refused 0 lost 0; 80 %, status 3, online 1, battery 0 mA out, port 5000 mV 980 mA, 3100 cC")!)
         r.full = 0; r.curve = 2; r.degrees = 31; r.cover = false
-        r.power = Power("round 9, port 5000 mV 980 mA 4900 mW, battery 4100 mV 0 mA 0 mW out, sum 4900 mW, charge 5200000 uAh, 8012 per 10000, online 1, valid ff")
+        r.power = Power("round 9, port 5000 mV 980 mA 4900 mW, battery 4100 mV 0 mA 0 mW out, sum 4900 mW, charge 5200000 uAh, 8012 per 10000, online 1, valid 1fff")
         let lamp: [String: Any] = ["Title": "Reading lamp", "Symbol": "lamp.desk", "Line": "Switches the lamp beside the tablet when it gets dark.", "Domain": "local.example", "Permissions": ["Bluetooth", "Location"],
                                    "Settings": [["Key": "light", "Title": "Brightness", "Usual": 1.0, "Least": 0.2, "Most": 3.0, "Step": 0.1], ["Key": "warm", "Title": "Warm light in the evening", "Usual": true]]]
         let clock: [String: Any] = ["Title": "Chimes", "Symbol": "bell", "Line": "Rings at the full hour.", "Domain": "local.example2"]
